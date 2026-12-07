@@ -68,14 +68,32 @@ const CREATE_TRANSACTION = `
   }
 `;
 
-async function graphql(query, variables = {}) {
+let activeAccountsController = null;
+let latestAccountsRequestId = 0;
+let activeSeriesController = null;
+let latestSeriesRequestId = 0;
+
+function cancelActiveSeriesRequest() {
+  latestSeriesRequestId += 1;
+  if (activeSeriesController) {
+    activeSeriesController.abort();
+    activeSeriesController = null;
+  }
+}
+
+async function graphql(
+  query,
+  variables = {},
+  { signal, token = elements.token.value } = {},
+) {
   const response = await fetch("/graphql", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${elements.token.value}`,
+      Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ query, variables }),
+    signal,
   });
   const payload = await response.json();
   if (!response.ok || payload.errors) {
@@ -97,10 +115,26 @@ function formatMoney(value) {
 }
 
 async function loadAccounts() {
+  cancelActiveSeriesRequest();
+  if (activeAccountsController) {
+    activeAccountsController.abort();
+  }
+  const controller = new AbortController();
+  activeAccountsController = controller;
+  const requestId = ++latestAccountsRequestId;
+  const requestedToken = elements.token.value;
+
   setStatus("Cargando cuentas…");
   elements.account.innerHTML = "";
   try {
-    const data = await graphql(ACCOUNTS_QUERY);
+    const data = await graphql(
+      ACCOUNTS_QUERY,
+      {},
+      { signal: controller.signal, token: requestedToken },
+    );
+    if (controller.signal.aborted || requestId !== latestAccountsRequestId) {
+      return;
+    }
     for (const account of data.accounts) {
       const option = document.createElement("option");
       option.value = account.id;
@@ -109,17 +143,37 @@ async function loadAccounts() {
     }
     if (data.accounts.length === 0) {
       setStatus("La sesión no tiene cuentas disponibles.");
+      clearDashboard();
       return;
     }
     await loadSeries();
   } catch (error) {
+    if (
+      controller.signal.aborted ||
+      error.name === "AbortError" ||
+      requestId !== latestAccountsRequestId
+    ) {
+      return;
+    }
     setStatus(error.message, true);
     clearDashboard();
+  } finally {
+    if (activeAccountsController === controller) {
+      activeAccountsController = null;
+    }
   }
 }
 
 async function loadSeries() {
   if (!elements.account.value) return;
+  if (activeSeriesController) {
+    activeSeriesController.abort();
+  }
+  const controller = new AbortController();
+  activeSeriesController = controller;
+  const requestId = ++latestSeriesRequestId;
+
+  const requestedToken = elements.token.value;
   const requestedAccount = elements.account.value;
   const requestedFrom = elements.fromDate.value;
   const requestedTo = elements.toDate.value;
@@ -127,22 +181,35 @@ async function loadSeries() {
 
   setStatus(`Consultando ${requestedFrom} a ${requestedTo}…`);
   try {
-    const data = await graphql(SERIES_QUERY, {
-      accountId: requestedAccount,
-      fromDate: requestedFrom,
-      toDate: requestedTo,
-      delayMs,
-    });
-
-    // TODO EXAMEN 4 — RESPUESTAS FUERA DE ORDEN
-    // Si una petición lenta termina después que otra más reciente, este código
-    // pinta datos obsoletos. Implementa una estrategia y explica en README.md
-    // por qué elegiste AbortController, un número de secuencia u otra opción.
+    const data = await graphql(
+      SERIES_QUERY,
+      {
+        accountId: requestedAccount,
+        fromDate: requestedFrom,
+        toDate: requestedTo,
+        delayMs,
+      },
+      { signal: controller.signal, token: requestedToken },
+    );
+    if (controller.signal.aborted || requestId !== latestSeriesRequestId) {
+      return;
+    }
     renderSeries(data.accountFinancialSeries);
     setStatus(`Actualizado: ${data.accountFinancialSeries.accountName}.`);
   } catch (error) {
+    if (
+      controller.signal.aborted ||
+      error.name === "AbortError" ||
+      requestId !== latestSeriesRequestId
+    ) {
+      return;
+    }
     setStatus(error.message, true);
     clearDashboard();
+  } finally {
+    if (activeSeriesController === controller) {
+      activeSeriesController = null;
+    }
   }
 }
 

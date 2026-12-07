@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from threading import RLock
 
+from .errors import ValidationError
 from .models import Account, Session, Transaction, TransactionType
 
 
@@ -155,23 +156,43 @@ class Store:
         idempotency_key: str,
     ) -> Transaction:
         with self._lock:
-            # TODO EXAMEN 3 — IDEMPOTENCIA
-            # Este método ignora la llave y siempre inserta otra transacción.
-            # Debe:
-            #   1. devolver la transacción existente si llave y datos coinciden;
-            #   2. rechazar la llave si ya se usó con datos diferentes;
-            #   3. comprobar y crear dentro de esta misma sección crítica.
-            # Los datos que identifican la operación son cuenta, fecha, tipo e
-            # importe normalizado. Lanza ValidationError importada desde
-            # app.errors: un ValueError no llega al cliente. El mensaje debe
-            # contener la frase "otros datos".
+            normalized_key = idempotency_key.strip()
+            if not normalized_key:
+                raise ValidationError("La llave de idempotencia es obligatoria")
+
+            account_company = {
+                account.id: account.company_id for account in self.accounts
+            }
+            target_company = account_company.get(account_id)
+
+            for existing in self.transactions:
+                if existing.idempotency_key != normalized_key:
+                    continue
+                if (
+                    target_company is not None
+                    and account_company.get(existing.account_id) != target_company
+                ):
+                    continue
+
+                if (
+                    existing.account_id == account_id
+                    and existing.transaction_date == transaction_date
+                    and existing.transaction_type == transaction_type
+                    and existing.amount == amount
+                ):
+                    return replace(existing)
+
+                raise ValidationError(
+                    "La llave de idempotencia ya fue utilizada con otros datos"
+                )
+
             transaction = Transaction(
                 id=f"tx-{self._next_transaction}",
                 account_id=account_id,
                 transaction_date=transaction_date,
                 transaction_type=transaction_type,
                 amount=amount,
-                idempotency_key=idempotency_key,
+                idempotency_key=normalized_key,
             )
             self._next_transaction += 1
             self.transactions.append(transaction)
