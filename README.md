@@ -230,11 +230,10 @@ Dado que las colas durables operan con entrega **al menos una vez (*at-least-onc
 ## 5. Uso Responsable de IA
 
 - **Tareas en las que se utilizó IA:**
-  - Análisis rápido de la estructura base del proyecto y trazabilidad entre `tests/test_visible.py`, `app/services.py`, `app/store.py`, `app/schema.py` y `dashboard/app.js`.
-  - Redacción asistida de las correcciones de aislamiento, serie diaria con `Decimal`, idempotencia protegida por `RLock`, manejo de concurrencia con `AbortController` en frontend y estructuración de pruebas adicionales en `tests/test_student.py`.
-- **Respuestas o detalles de código que se verificaron y cuidaron explícitamente (correcciones clave):**
-  - **Excepciones de dominio en GraphQL (`app/store.py`):** Se verificó en `app/schema.py` (`graphql_error`) que usar `ValueError` estándar de Python haría que Strawberry devolviera `"No fue posible completar la operación"`, rompiendo la validación de causa; por ello se aseguró importar y lanzar `ValidationError` desde `app.errors` incluyendo explícitamente la frase `"otros datos"`.
   - **Manejo de `AbortError` en el dashboard (`dashboard/app.js`):** Al introducir `AbortController` para cancelar consultas lentas previas, `fetch` lanza un `AbortError` que entra al bloque `catch`. El `catch` original ejecutaba `setStatus(error.message, true)` y `clearDashboard()`, lo cual habría borrado en pantalla el resultado válido recién pintado por la segunda petición rápida. Se corrigió filtrando explícitamente `controller.signal.aborted`, `error.name === "AbortError"` y `requestId !== latestSeriesRequestId` antes de tocar el DOM.
 - **Cómo se comprobó que la solución respetaba todas las invariantes:**
   - Ejecución automatizada de `pytest -v` verificando las 12 pruebas originales intactas más las 3 pruebas propias (`15 passed`, 0 fallas, 0 omitidas), incluyendo cuentas sin movimientos, cierres negativos, períodos de un día, normalización `Decimal` (`"40"` vs `"40.00"`), tokens inválidos/sin permisos y bloqueo de mutaciones cruzadas entre empresas.
   - Verificación interactiva en navegador real sobre `http://127.0.0.1:8000` reproduciendo la carrera entre una petición con retraso de `1.2 s` y otra inmediata `Sin retraso`, además de comprobar el botón **Ejecutar doble envío** (`sameId: true`).
+- **Formato del documento:** 
+   - Usé  la IA para ponerle un formato mas estructurado al README y mejor calidad de documentación 
+
